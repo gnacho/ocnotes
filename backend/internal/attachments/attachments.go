@@ -137,7 +137,7 @@ func (s *Store) Open(noteID int64, apiPath string) (io.ReadCloser, int64, string
 	}
 
 	path := filepath.Join(s.root, strconv.FormatInt(noteID, 10), base)
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- nombre validado con filepath.Base y sin separadores
 	if err != nil {
 		return nil, 0, "", err
 	}
