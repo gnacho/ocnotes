@@ -198,7 +198,7 @@ func (s *Server) handleAttachment(w http.ResponseWriter, r *http.Request, idStr 
 func (s *Server) handleAttachmentUpload(w http.ResponseWriter, r *http.Request, id int64) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 
-	err := r.ParseMultipartForm(1 << 20)
+	err := r.ParseMultipartForm(1 << 20) // #nosec G120 -- el body va limitado por MaxBytesReader (linea anterior)
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {

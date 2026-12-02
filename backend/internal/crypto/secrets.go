@@ -10,7 +10,7 @@ import (
 func EnsureSecretKey(dataDir, filename string) ([]byte, error) {
 	path := filepath.Join(dataDir, filename)
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- ruta fija dentro de DATA_DIR
 	if err == nil {
 		return data, nil
 	}

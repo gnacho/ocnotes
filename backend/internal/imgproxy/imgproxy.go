@@ -42,7 +42,7 @@ type Proxy struct {
 // New carga (o genera) el secret en <dataDir>/imgsecret y prepara la caché.
 func New(dataDir string, log *slog.Logger) (*Proxy, error) {
 	secretPath := filepath.Join(dataDir, "imgsecret")
-	secret, err := os.ReadFile(secretPath)
+	secret, err := os.ReadFile(secretPath) // #nosec G304 -- ruta fija dentro de DATA_DIR
 	if err != nil || len(secret) < 32 {
 		secret = make([]byte, 32)
 		if _, err := io.ReadFull(rand.Reader, secret); err != nil {
@@ -114,19 +114,19 @@ func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request) {
 
 func (p *Proxy) serveImage(w http.ResponseWriter, r *http.Request, u string) {
 	base := filepath.Join(p.dir, cachePath(u))
-	if cachedCT, err := os.ReadFile(base + ".ct"); err == nil {
-		if img, err := os.ReadFile(base); err == nil {
+	if cachedCT, err := os.ReadFile(base + ".ct"); err == nil { // #nosec G304,G703 -- nombre sha256 de la URL firmada
+		if img, err := os.ReadFile(base); err == nil { // #nosec G304,G703 -- nombre sha256 de la URL firmada
 			respond(w, string(cachedCT), img)
 			return
 		}
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil) // #nosec G704 -- URL firmada con HMAC, cliente netguard
 	if err != nil {
 		http.Error(w, `{"error":"invalid url"}`, http.StatusForbidden)
 		return
 	}
 	req.Header.Set("User-Agent", userAgent)
-	resp, err := p.client.Do(req)
+	resp, err := p.client.Do(req) // #nosec G704 -- cliente netguard, bloquea IPs privadas y loopback
 	if err != nil {
 		p.log.Debug("imgproxy fetch failed", "url", u, "err", err)
 		http.Error(w, `{"error":"unavailable"}`, http.StatusBadGateway)
@@ -147,8 +147,8 @@ func (p *Proxy) serveImage(w http.ResponseWriter, r *http.Request, u string) {
 		http.Error(w, `{"error":"unavailable"}`, http.StatusBadGateway)
 		return
 	}
-	_ = os.WriteFile(base, img, 0o600)
-	_ = os.WriteFile(base+".ct", []byte(ct), 0o600)
+	_ = os.WriteFile(base, img, 0o600) // #nosec G703 -- nombre sha256 de la URL firmada
+	_ = os.WriteFile(base+".ct", []byte(ct), 0o600) // #nosec G703 -- nombre sha256 de la URL firmada
 	respond(w, ct, img)
 }
 
@@ -156,5 +156,5 @@ func respond(w http.ResponseWriter, ct string, img []byte) {
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(img)
+	_, _ = w.Write(img) // #nosec G705 -- solo bytes de imagen con content-type image/* validado
 }
