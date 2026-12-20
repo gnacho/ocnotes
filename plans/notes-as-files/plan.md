@@ -79,7 +79,7 @@ Note content and attachments live as real files in the user's own OpenCloud spac
 
 | Phase | Title | Contribution | Why Separate | Detail | Status |
 |-------|-------|--------------|--------------|--------|--------|
-| 1 | WebDAV-backed store | Replaces the SQLite content store with a WebDAV-backed one, API contract unchanged, fully tested locally | Must be done and tested before touching the 4 real production notes | [Phase](phases/phase-1.md) | pending |
+| 1 | WebDAV-backed store | Replaces the SQLite content store with a WebDAV-backed one, API contract unchanged, fully tested locally | Must be done and tested before touching the 4 real production notes | [Phase](phases/phase-1.md) | completed |
 | 2 | Migration + production cutover | Migrates the real data and deploys, with E2E validation against all 3 real clients and a rollback path | Depends on Phase 1's code existing and passing tests; touches real user data, needs its own gate | [Phase](phases/phase-2.md) | pending |
 
 ## Risks & Open Questions
