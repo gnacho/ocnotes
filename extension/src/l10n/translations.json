@@ -71,7 +71,16 @@
     "Default": "Predeterminada",
     "Sans": "Sans",
     "Serif": "Serif",
-    "Mono": "Mono"
+    "Mono": "Mono",
+    "Trash": "Papelera",
+    "Deleted": "Eliminado",
+    "Restore": "Restaurar",
+    "Delete permanently": "Eliminar definitivamente",
+    "Empty trash": "Vaciar papelera",
+    "No deleted notes": "No hay notas eliminadas",
+    "Notes you delete stay here for 30 days before they are removed for good.": "Las notas que eliminas se quedan aquí 30 días antes de borrarse del todo.",
+    "Are you sure you want to delete this note permanently? This action cannot be undone.": "¿Seguro que quieres eliminar definitivamente esta nota? Esta acción no se puede deshacer.",
+    "Are you sure you want to empty the trash? This action cannot be undone.": "¿Seguro que quieres vaciar la papelera? Esta acción no se puede deshacer."
   },
   "en": {
     "Notes": "Notes",
@@ -144,6 +153,15 @@
     "Default": "Default",
     "Sans": "Sans",
     "Serif": "Serif",
-    "Mono": "Mono"
+    "Mono": "Mono",
+    "Trash": "Trash",
+    "Deleted": "Deleted",
+    "Restore": "Restore",
+    "Delete permanently": "Delete permanently",
+    "Empty trash": "Empty trash",
+    "No deleted notes": "No deleted notes",
+    "Notes you delete stay here for 30 days before they are removed for good.": "Notes you delete stay here for 30 days before they are removed for good.",
+    "Are you sure you want to delete this note permanently? This action cannot be undone.": "Are you sure you want to delete this note permanently? This action cannot be undone.",
+    "Are you sure you want to empty the trash? This action cannot be undone.": "Are you sure you want to empty the trash? This action cannot be undone."
   }
 }

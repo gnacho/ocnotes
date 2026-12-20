@@ -6,7 +6,8 @@ import NoteList from '../components/NoteList.vue'
 import NoteEditor from '../components/NoteEditor.vue'
 import NewNoteDialog from '../components/NewNoteDialog.vue'
 import ModalDialog from '../components/ModalDialog.vue'
-import { state, toggleZenMode } from '../stores/notes'
+import TrashView from '../components/TrashView.vue'
+import { state, toggleZenMode, setView } from '../stores/notes'
 import type { Note } from '../stores/notes'
 import { useNotesApi } from '../composables/api'
 
@@ -14,7 +15,7 @@ const api = useNotesApi()
 
 const editorRef = ref<InstanceType<typeof NoteEditor> | null>(null)
 
-type PendingAction = { kind: 'select'; note: Note } | { kind: 'new' }
+type PendingAction = { kind: 'select'; note: Note } | { kind: 'new' } | { kind: 'trash' }
 const pendingAction = ref<PendingAction | null>(null)
 const showUnsavedDialog = ref(false)
 
@@ -26,6 +27,15 @@ function selectNote(note: Note) {
     return
   }
   state.activeNote = note
+}
+
+function openTrash() {
+  if (editorRef.value?.isDirty()) {
+    pendingAction.value = { kind: 'trash' }
+    showUnsavedDialog.value = true
+    return
+  }
+  setView('trash')
 }
 
 function handleDeleted() {
@@ -51,6 +61,8 @@ function proceed() {
   if (!action) return
   if (action.kind === 'select') {
     state.activeNote = action.note
+  } else if (action.kind === 'trash') {
+    setView('trash')
   } else {
     showNewNote.value = true
   }
@@ -148,32 +160,36 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
   <main :class="['notes-app', { 'zen-mode': state.zenMode }]">
     <div class="notes-body">
       <aside v-if="state.sidebarOpen && !state.zenMode" class="notes-sidebar">
-        <SidebarNav @request-new-note="newNote" />
+        <SidebarNav @request-new-note="newNote" @request-trash="openTrash" />
       </aside>
 
-      <section
-        v-if="!state.zenMode"
-        class="notes-list-col"
-        :style="{ width: `${listWidth}px` }"
-      >
-        <NoteList @select-note="selectNote" @request-new-note="newNote" />
-      </section>
+      <TrashView v-if="state.view === 'trash'" />
 
-      <div v-if="!state.zenMode" class="col-resizer" @pointerdown="startResize" />
+      <template v-else>
+        <section
+          v-if="!state.zenMode"
+          class="notes-list-col"
+          :style="{ width: `${listWidth}px` }"
+        >
+          <NoteList @select-note="selectNote" @request-new-note="newNote" />
+        </section>
 
-      <main class="notes-main">
-        <NoteEditor
-          ref="editorRef"
-          v-if="state.activeNote"
-          :note="state.activeNote"
-          @deleted="handleDeleted"
-        />
-        <div v-else class="editor-empty">
-          <StickyNote :size="56" />
-          <p class="empty-title">{{ $gettext('Select a note') }}</p>
-          <p class="empty-hint">{{ $gettext('Choose a note from the list to read or edit it.') }}</p>
-        </div>
-      </main>
+        <div v-if="!state.zenMode" class="col-resizer" @pointerdown="startResize" />
+
+        <main class="notes-main">
+          <NoteEditor
+            ref="editorRef"
+            v-if="state.activeNote"
+            :note="state.activeNote"
+            @deleted="handleDeleted"
+          />
+          <div v-else class="editor-empty">
+            <StickyNote :size="56" />
+            <p class="empty-title">{{ $gettext('Select a note') }}</p>
+            <p class="empty-hint">{{ $gettext('Choose a note from the list to read or edit it.') }}</p>
+          </div>
+        </main>
+      </template>
     </div>
 
     <NewNoteDialog

@@ -47,6 +47,10 @@ export function useNotesApi() {
         headers: { 'If-Match': `"${etag}"` },
       }),
     deleteNote: (id: number) => client.httpAuthenticated.delete(`${BASE}/notes/${id}`),
+    listTrash: () => get<Note[]>('/notes/trash'),
+    restoreNote: (id: number) => post<void>(`/notes/${id}/restore`),
+    purgeNote: (id: number) => client.httpAuthenticated.delete(`${BASE}/notes/trash/${id}`),
+    emptyTrash: () => client.httpAuthenticated.delete(`${BASE}/notes/trash`),
     getSettings: () => get<Settings>('/settings'),
     updateSettings: (updates: Partial<Settings>) => put<Settings>('/settings', updates),
     signImages: async (urls: string[]): Promise<Record<string, string>> => {

@@ -9,6 +9,7 @@ import {
   Keyboard,
   FileText,
   Folder,
+  Trash2,
 } from 'lucide-vue-next'
 import { state, setCurrentCategory, toggleZenMode } from '../stores/notes'
 import { useNotesApi } from '../composables/api'
@@ -20,7 +21,7 @@ const api = useNotesApi()
 const { $gettext } = useGettext()
 const { onDragOverCategory, onDragLeaveCategory, onDropOnCategory } = useDragNote()
 
-const emit = defineEmits<{ requestNewNote: [] }>()
+const emit = defineEmits<{ requestNewNote: []; requestTrash: [] }>()
 
 /* Zen mode works on the active note. With an empty account there is none, so
    the first click creates a blank note instead of leaving the button dead. */
@@ -139,10 +140,15 @@ async function saveSettings() {
       </button>
 
       <ul class="nav-list">
-        <li :class="{ active: state.currentCategory === '' }">
+        <li :class="{ active: state.currentCategory === '' && state.view === 'notes' }">
           <button @click="setCurrentCategory('')">
             <span class="nav-label"><FileText :size="15" /> {{ $gettext('All notes') }}</span>
             <span class="count">{{ totalCount }}</span>
+          </button>
+        </li>
+        <li :class="{ active: state.view === 'trash' }">
+          <button @click="emit('requestTrash')">
+            <span class="nav-label"><Trash2 :size="15" /> {{ $gettext('Trash') }}</span>
           </button>
         </li>
       </ul>

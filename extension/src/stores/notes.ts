@@ -9,18 +9,24 @@ export interface Note {
   favorite: boolean
   modified: number
   readonly?: boolean
+  // Unix seconds. Present only on trashed notes (the trash list answer).
+  deletedAt?: number
 }
 
 export type DisplayMode = 'rich' | 'plain' | 'preview'
 
+export type AppView = 'notes' | 'trash'
+
 interface AppState {
   notes: Note[]
+  trash: Note[]
   activeNote: Note | null
   categories: string[]
   pendingCategories: string[]
   currentCategory: string
   searchQuery: string
   displayMode: DisplayMode
+  view: AppView
   zenMode: boolean
   loading: boolean
   error: string | null
@@ -34,12 +40,14 @@ interface AppState {
 
 export const state = reactive<AppState>({
   notes: [],
+  trash: [],
   activeNote: null,
   categories: [],
   pendingCategories: [],
   currentCategory: '',
   searchQuery: '',
   displayMode: 'rich',
+  view: 'notes',
   zenMode: false,
   loading: false,
   error: null,
@@ -73,6 +81,20 @@ export function isZenMode() {
 
 export function setCurrentCategory(cat: string) {
   state.currentCategory = cat
+  // Picking any category (or "All notes") leaves the trash view.
+  state.view = 'notes'
+}
+
+export function setView(view: AppView) {
+  state.view = view
+}
+
+export function removeFromTrash(id: number) {
+  state.trash = state.trash.filter((n) => n.id !== id)
+}
+
+export function clearTrash() {
+  state.trash = []
 }
 
 export function setSearchQuery(q: string) {
