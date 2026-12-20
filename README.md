@@ -1,8 +1,21 @@
 # ocnotes
 
-Markdown notes for OpenCloud. It implements the Nextcloud Notes API (v1 and v1.4), so
-clients like [Iotas](https://github.com/nerzhul/iotas) work against it, and it ships
-as a web extension that lives inside the OpenCloud UI.
+Markdown notes for OpenCloud. It ships as a web extension that lives inside the
+OpenCloud UI, and it implements the Nextcloud Notes API (v1 and v1.4), so a client
+that speaks that API reads and writes the same notes.
+
+Two things are easy to assume wrong, and both cost an evening:
+
+- **The notes are not files.** They live in the backend's database and are reached
+  through the API. Nothing is written as `.md` into your OpenCloud space, so a files
+  client (desktop sync, a phone's Files app) will never list them.
+- **A third-party client has to be set up by hand.** The Nextcloud login flow v2 is
+  not implemented ([#30](https://github.com/gnacho/ocnotes/issues/30)), so a client
+  whose account setup only opens a browser cannot be added at all.
+  [Iotas](https://github.com/nerzhul/iotas), the client this backend targets, is in
+  that group today: its API calls work, its onboarding does not. A client that lets
+  you type the server URL, a user name and a password does work, as long as that
+  password is an OpenCloud **app token** and not your login password.
 
 > **This is beta software.** It is in active development, APIs and behavior
 > may change, and you may hit bugs. Point it at your test server first and
