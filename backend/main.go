@@ -25,7 +25,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	log.Printf("ocnotes starting addr=%s dataDir=%s", cfg.Addr, cfg.DataDir)
 
-	dbStore, err := store.Open(cfg.DataDir, cfg.Owner)
+	dbStore, err := store.Open(cfg.DataDir, cfg.GraphURL, nil)
 	if err != nil {
 		log.Fatalf("open database: %v", err)
 	}
@@ -36,10 +36,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("image proxy: %v", err)
 	}
-	atts, err := attachments.New(cfg.DataDir, slog.Default())
-	if err != nil {
-		log.Fatalf("attachments: %v", err)
-	}
+	atts := attachments.New(dbStore, slog.Default())
 	server := api.NewServer(api.Base, dbStore, validator, images, atts)
 
 	srv := &http.Server{

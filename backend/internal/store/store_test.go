@@ -1,27 +1,58 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"testing"
+
+	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/webdav"
+	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/webdavtest"
 )
 
-func openTestStore(t *testing.T) *Store {
+func openTestStore(t *testing.T) (*Store, *webdavtest.Server) {
 	t.Helper()
-	s, err := Open(t.TempDir(), "")
+	fake := webdavtest.New()
+	t.Cleanup(fake.Close)
+	s, err := Open(t.TempDir(), fake.URL, nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	return s
+	return s, fake
 }
 
-func TestNotesIsolatedPerUser(t *testing.T) {
-	s := openTestStore(t)
-	if _, err := s.CreateNote("user-a", "alice note", "content", "cat", 1); err != nil {
+func cred(auth string) webdav.Credential {
+	return webdav.Credential{Authorization: auth}
+}
+
+func TestCreatedNoteIsRealFile(t *testing.T) {
+	s, fake := openTestStore(t)
+	alice := cred("alice")
+
+	n, err := s.CreateNote(context.Background(), alice, "My note", "body", "work")
+	if err != nil {
+		t.Fatalf("CreateNote: %v", err)
+	}
+	if n.ID == 0 {
+		t.Fatalf("note id = 0, want non-zero")
+	}
+
+	content, ok := fake.Content("alice", "work/My note.md")
+	if !ok {
+		t.Fatalf("note file not found at work/My note.md in the WebDAV space")
+	}
+	if string(content) != "body" {
+		t.Fatalf("file content = %q, want %q", content, "body")
+	}
+}
+
+func TestNotesIsolatedPerCredential(t *testing.T) {
+	s, _ := openTestStore(t)
+	if _, err := s.CreateNote(context.Background(), cred("alice"), "alice note", "content", "cat"); err != nil {
 		t.Fatalf("CreateNote: %v", err)
 	}
 
-	alice, err := s.ListNotes("user-a", "", nil, 0, 0)
+	alice, err := s.ListNotes(context.Background(), cred("alice"), "", 0, 0)
 	if err != nil {
 		t.Fatalf("ListNotes alice: %v", err)
 	}
@@ -29,7 +60,7 @@ func TestNotesIsolatedPerUser(t *testing.T) {
 		t.Fatalf("alice sees %d notes, want 1", len(alice))
 	}
 
-	bob, err := s.ListNotes("user-b", "", nil, 0, 0)
+	bob, err := s.ListNotes(context.Background(), cred("bob"), "", 0, 0)
 	if err != nil {
 		t.Fatalf("ListNotes bob: %v", err)
 	}
@@ -38,87 +69,94 @@ func TestNotesIsolatedPerUser(t *testing.T) {
 	}
 }
 
-func TestGetNoteCrossUserNotFound(t *testing.T) {
-	s := openTestStore(t)
-	n, err := s.CreateNote("user-a", "t", "c", "cat", 1)
+func TestGetNoteCrossCredentialNotFound(t *testing.T) {
+	s, _ := openTestStore(t)
+	n, err := s.CreateNote(context.Background(), cred("alice"), "t", "c", "cat")
 	if err != nil {
 		t.Fatalf("CreateNote: %v", err)
 	}
-	if _, err := s.GetNote("user-b", n.ID); err != sql.ErrNoRows {
-		t.Fatalf("GetNote cross-user err = %v, want sql.ErrNoRows", err)
+	if _, err := s.GetNote(context.Background(), cred("bob"), n.ID); err != sql.ErrNoRows {
+		t.Fatalf("GetNote cross-credential err = %v, want sql.ErrNoRows", err)
 	}
-	if _, err := s.GetNote("user-a", n.ID); err != nil {
+	if _, err := s.GetNote(context.Background(), cred("alice"), n.ID); err != nil {
 		t.Fatalf("GetNote owner err = %v, want nil", err)
 	}
 }
 
-func TestUpdateNoteCrossUserNotFound(t *testing.T) {
-	s := openTestStore(t)
-	n, err := s.CreateNote("user-a", "t", "c", "cat", 1)
+func TestUpdateNoteCrossCredentialNotFound(t *testing.T) {
+	s, _ := openTestStore(t)
+	n, err := s.CreateNote(context.Background(), cred("alice"), "t", "c", "cat")
 	if err != nil {
 		t.Fatalf("CreateNote: %v", err)
 	}
 	title := "hijack"
-	if _, err := s.UpdateNote("user-b", n.ID, &title, nil, nil, nil, 2); err != sql.ErrNoRows {
-		t.Fatalf("UpdateNote cross-user err = %v, want sql.ErrNoRows", err)
+	if _, err := s.UpdateNote(context.Background(), cred("bob"), n.ID, &title, nil, nil, nil); err != sql.ErrNoRows {
+		t.Fatalf("UpdateNote cross-credential err = %v, want sql.ErrNoRows", err)
 	}
-	got, err := s.GetNote("user-a", n.ID)
+	got, err := s.GetNote(context.Background(), cred("alice"), n.ID)
 	if err != nil {
 		t.Fatalf("GetNote owner: %v", err)
 	}
 	if got.Title != "t" {
-		t.Fatalf("title = %q, want %q (cross-user update leaked)", got.Title, "t")
+		t.Fatalf("title = %q, want %q (cross-credential update leaked)", got.Title, "t")
 	}
 }
 
-func TestDeleteNoteCrossUserNotFound(t *testing.T) {
-	s := openTestStore(t)
-	n, err := s.CreateNote("user-a", "t", "c", "cat", 1)
+func TestDeleteNoteCrossCredentialNotFound(t *testing.T) {
+	s, _ := openTestStore(t)
+	n, err := s.CreateNote(context.Background(), cred("alice"), "t", "c", "cat")
 	if err != nil {
 		t.Fatalf("CreateNote: %v", err)
 	}
-	if err := s.DeleteNote("user-b", n.ID); err != sql.ErrNoRows {
-		t.Fatalf("DeleteNote cross-user err = %v, want sql.ErrNoRows", err)
+	if err := s.DeleteNote(context.Background(), cred("bob"), n.ID); err != sql.ErrNoRows {
+		t.Fatalf("DeleteNote cross-credential err = %v, want sql.ErrNoRows", err)
 	}
-	if _, err := s.GetNote("user-a", n.ID); err != nil {
+	if _, err := s.GetNote(context.Background(), cred("alice"), n.ID); err != nil {
 		t.Fatalf("note should still exist for alice: %v", err)
 	}
-	if err := s.DeleteNote("user-a", n.ID); err != nil {
+	if err := s.DeleteNote(context.Background(), cred("alice"), n.ID); err != nil {
 		t.Fatalf("DeleteNote owner err = %v, want nil", err)
 	}
 }
 
-func TestSetFavoriteCrossUserNotFound(t *testing.T) {
-	s := openTestStore(t)
-	n, err := s.CreateNote("user-a", "t", "c", "cat", 1)
+func TestFavoriteRoundTrips(t *testing.T) {
+	s, _ := openTestStore(t)
+	n, err := s.CreateNote(context.Background(), cred("alice"), "t", "c", "")
 	if err != nil {
 		t.Fatalf("CreateNote: %v", err)
 	}
-	if _, err := s.SetFavorite("user-b", n.ID, true); err != sql.ErrNoRows {
-		t.Fatalf("SetFavorite cross-user err = %v, want sql.ErrNoRows", err)
-	}
-	got, err := s.GetNote("user-a", n.ID)
+
+	fav := true
+	upd, err := s.UpdateNote(context.Background(), cred("alice"), n.ID, nil, nil, nil, &fav)
 	if err != nil {
-		t.Fatalf("GetNote owner: %v", err)
+		t.Fatalf("UpdateNote favorite: %v", err)
 	}
-	if got.Favorite {
-		t.Fatal("favorite leaked across users")
+	if !upd.Favorite {
+		t.Fatalf("updated favorite = false, want true")
+	}
+
+	got, err := s.GetNote(context.Background(), cred("alice"), n.ID)
+	if err != nil {
+		t.Fatalf("GetNote: %v", err)
+	}
+	if !got.Favorite {
+		t.Fatalf("round-tripped favorite = false, want true")
 	}
 }
 
-func TestSettingsIsolatedPerUser(t *testing.T) {
-	s := openTestStore(t)
-	if _, err := s.UpdateSettings("user-a", Settings{"notesPath": "AliceNotes"}); err != nil {
+func TestSettingsIsolatedPerCredential(t *testing.T) {
+	s, _ := openTestStore(t)
+	if _, err := s.UpdateSettings(context.Background(), cred("alice"), Settings{"notesPath": "AliceNotes"}); err != nil {
 		t.Fatalf("UpdateSettings alice: %v", err)
 	}
-	bob, err := s.GetSettings("user-b")
+	bob, err := s.GetSettings(context.Background(), cred("bob"))
 	if err != nil {
 		t.Fatalf("GetSettings bob: %v", err)
 	}
 	if bob["notesPath"] != "Notes" {
 		t.Fatalf("bob notesPath = %q, want default %q", bob["notesPath"], "Notes")
 	}
-	alice, err := s.GetSettings("user-a")
+	alice, err := s.GetSettings(context.Background(), cred("alice"))
 	if err != nil {
 		t.Fatalf("GetSettings alice: %v", err)
 	}
@@ -128,8 +166,8 @@ func TestSettingsIsolatedPerUser(t *testing.T) {
 }
 
 func TestSettingsLazyDefaults(t *testing.T) {
-	s := openTestStore(t)
-	got, err := s.GetSettings("user-c")
+	s, _ := openTestStore(t)
+	got, err := s.GetSettings(context.Background(), cred("user-c"))
 	if err != nil {
 		t.Fatalf("GetSettings: %v", err)
 	}

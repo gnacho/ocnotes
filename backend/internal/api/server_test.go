@@ -10,33 +10,42 @@ import (
 	"testing"
 	"time"
 
-	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/auth"
 	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/store"
+	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/webdav"
+	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/webdavtest"
 )
 
-// newTestServer builds a Server on a temporary store. The validator, image
-// proxy and attachment store are nil because the handlers under test only use
-// the note store.
-func newTestServer(t *testing.T) *Server {
+// testAuth is the Authorization header value shared by the test store's direct
+// setup calls and the handler requests, so both resolve the same fake space.
+const testAuth = "Bearer test-token"
+
+var testCred = webdav.Credential{Authorization: testAuth}
+
+// newTestServer builds a Server on a store backed by a WebDAV test double. The
+// validator, image proxy and attachment store are nil because the handlers
+// under test only use the note store.
+func newTestServer(t *testing.T) (*Server, *webdavtest.Server) {
 	t.Helper()
-	s, err := store.Open(t.TempDir(), "")
+	fake := webdavtest.New()
+	t.Cleanup(fake.Close)
+	s, err := store.Open(t.TempDir(), fake.URL, nil)
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	return NewServer(Base, s, nil, nil, nil)
+	return NewServer(Base, s, nil, nil, nil), fake
 }
 
-// authedRequest builds a request whose context carries the authenticated user,
-// mirroring what the middleware injects via the noteKeyType{} key.
+// authedRequest builds a request carrying the test Authorization header, which
+// the handlers forward to WebDAV to resolve the caller's space.
 func authedRequest(method, path string, body io.Reader) *http.Request {
 	req := httptest.NewRequest(method, path, body)
-	ctx := context.WithValue(req.Context(), noteKeyType{}, &auth.ShadowUser{ID: "user-a"})
-	return req.WithContext(ctx)
+	req.Header.Set("Authorization", testAuth)
+	return req
 }
 
 func TestCapabilitiesJSON(t *testing.T) {
-	s := newTestServer(t)
+	s, _ := newTestServer(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/ocs/v2.php/cloud/capabilities", nil)
 	req.Header.Set("Accept", "application/json")
@@ -64,7 +73,7 @@ func TestCapabilitiesJSON(t *testing.T) {
 }
 
 func TestCapabilitiesFormatParam(t *testing.T) {
-	s := newTestServer(t)
+	s, _ := newTestServer(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/ocs/v2.php/cloud/capabilities?format=json", nil)
 	w := httptest.NewRecorder()
@@ -83,7 +92,7 @@ func TestCapabilitiesFormatParam(t *testing.T) {
 }
 
 func TestCapabilitiesXMLDefault(t *testing.T) {
-	s := newTestServer(t)
+	s, _ := newTestServer(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/ocs/v2.php/cloud/capabilities", nil)
 	w := httptest.NewRecorder()
@@ -98,7 +107,7 @@ func TestCapabilitiesXMLDefault(t *testing.T) {
 }
 
 func TestUpdateNoteFavorite(t *testing.T) {
-	s := newTestServer(t)
+	s, _ := newTestServer(t)
 
 	cases := []struct {
 		name string
@@ -113,7 +122,7 @@ func TestUpdateNoteFavorite(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			note, err := s.store.CreateNote("user-a", "title", "content", "", 1)
+			note, err := s.store.CreateNote(context.Background(), testCred, tc.name, "content", "")
 			if err != nil {
 				t.Fatalf("CreateNote: %v", err)
 			}
@@ -139,9 +148,9 @@ func TestUpdateNoteFavorite(t *testing.T) {
 }
 
 func TestUpdateNoteIfMatchMismatch(t *testing.T) {
-	s := newTestServer(t)
+	s, _ := newTestServer(t)
 
-	note, err := s.store.CreateNote("user-a", "title", "content", "", 1)
+	note, err := s.store.CreateNote(context.Background(), testCred, "title", "content", "")
 	if err != nil {
 		t.Fatalf("CreateNote: %v", err)
 	}
@@ -155,7 +164,7 @@ func TestUpdateNoteIfMatchMismatch(t *testing.T) {
 		t.Fatalf("status = %d, want 412", w.Code)
 	}
 
-	got, err := s.store.GetNote("user-a", note.ID)
+	got, err := s.store.GetNote(context.Background(), testCred, note.ID)
 	if err != nil {
 		t.Fatalf("GetNote: %v", err)
 	}
@@ -165,9 +174,9 @@ func TestUpdateNoteIfMatchMismatch(t *testing.T) {
 }
 
 func TestReadonlyPresent(t *testing.T) {
-	s := newTestServer(t)
+	s, _ := newTestServer(t)
 
-	note, err := s.store.CreateNote("user-a", "title", "content", "", 1)
+	note, err := s.store.CreateNote(context.Background(), testCred, "title", "content", "")
 	if err != nil {
 		t.Fatalf("CreateNote: %v", err)
 	}
@@ -203,14 +212,16 @@ func TestReadonlyPresent(t *testing.T) {
 }
 
 func TestPruneBeforeReturnsStubs(t *testing.T) {
-	s := newTestServer(t)
+	s, fake := newTestServer(t)
 
-	if _, err := s.store.CreateNote("user-a", "old", "old body", "", 100); err != nil {
+	if _, err := s.store.CreateNote(context.Background(), testCred, "old", "old body", ""); err != nil {
 		t.Fatalf("CreateNote old: %v", err)
 	}
-	if _, err := s.store.CreateNote("user-a", "new", "new body", "", 200); err != nil {
+	if _, err := s.store.CreateNote(context.Background(), testCred, "new", "new body", ""); err != nil {
 		t.Fatalf("CreateNote new: %v", err)
 	}
+	fake.SetModified(testAuth, "old.md", time.Unix(100, 0))
+	fake.SetModified(testAuth, "new.md", time.Unix(200, 0))
 
 	req := authedRequest(http.MethodGet, "/notes?pruneBefore=150", nil)
 	w := httptest.NewRecorder()

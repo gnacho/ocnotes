@@ -2,29 +2,38 @@ package attachments
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/store"
+	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/webdav"
+	"git.opencloud.example.com/gnacho/ocnotes/backend/internal/webdavtest"
 )
 
-func newTestStore(t *testing.T) (*Store, string) {
+const testAuth = "attachments-user"
+
+var testCred = webdav.Credential{Authorization: testAuth}
+
+func newTestStore(t *testing.T) (*Store, *webdavtest.Server) {
 	t.Helper()
-	dir := t.TempDir()
-	s, err := New(dir, slog.Default())
+	fake := webdavtest.New()
+	t.Cleanup(fake.Close)
+	dbStore, err := store.Open(t.TempDir(), fake.URL, nil)
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		t.Fatalf("store.Open: %v", err)
 	}
-	return s, dir
+	t.Cleanup(func() { _ = dbStore.Close() })
+	return New(dbStore, slog.Default()), fake
 }
 
 func TestSaveOpenRoundtrip(t *testing.T) {
 	s, _ := newTestStore(t)
 
-	apiPath, err := s.Save(7, "nota.txt", strings.NewReader("hola mundo"))
+	apiPath, err := s.Save(context.Background(), testCred, 7, "nota.txt", strings.NewReader("hola mundo"))
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -32,7 +41,7 @@ func TestSaveOpenRoundtrip(t *testing.T) {
 		t.Fatalf("apiPath = %q, want %q", apiPath, ".attachments.7/nota.txt")
 	}
 
-	rc, size, ct, err := s.Open(7, apiPath)
+	rc, size, ct, err := s.Open(context.Background(), testCred, 7, apiPath)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -57,12 +66,12 @@ func TestSaveDetectsImageContentType(t *testing.T) {
 	s, _ := newTestStore(t)
 
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
-	apiPath, err := s.Save(1, "foto.png", bytes.NewReader(png))
+	apiPath, err := s.Save(context.Background(), testCred, 1, "foto.png", bytes.NewReader(png))
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
-	rc, _, ct, err := s.Open(1, apiPath)
+	rc, _, ct, err := s.Open(context.Background(), testCred, 1, apiPath)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -76,15 +85,15 @@ func TestSaveDetectsImageContentType(t *testing.T) {
 func TestSaveDeduplicatesNames(t *testing.T) {
 	s, _ := newTestStore(t)
 
-	first, err := s.Save(7, "photo.png", strings.NewReader("first"))
+	first, err := s.Save(context.Background(), testCred, 7, "photo.png", strings.NewReader("first"))
 	if err != nil {
 		t.Fatalf("Save first: %v", err)
 	}
-	second, err := s.Save(7, "photo.png", strings.NewReader("second"))
+	second, err := s.Save(context.Background(), testCred, 7, "photo.png", strings.NewReader("second"))
 	if err != nil {
 		t.Fatalf("Save second: %v", err)
 	}
-	third, err := s.Save(7, "photo.png", strings.NewReader("third"))
+	third, err := s.Save(context.Background(), testCred, 7, "photo.png", strings.NewReader("third"))
 	if err != nil {
 		t.Fatalf("Save third: %v", err)
 	}
@@ -101,7 +110,7 @@ func TestSaveDeduplicatesNames(t *testing.T) {
 
 	// Each upload keeps its own content.
 	for want, path := range map[string]string{"first": first, "second": second, "third": third} {
-		rc, _, _, err := s.Open(7, path)
+		rc, _, _, err := s.Open(context.Background(), testCred, 7, path)
 		if err != nil {
 			t.Fatalf("Open %s: %v", path, err)
 		}
@@ -116,11 +125,11 @@ func TestSaveDeduplicatesNames(t *testing.T) {
 func TestSaveDeduplicatesWithoutExtension(t *testing.T) {
 	s, _ := newTestStore(t)
 
-	first, err := s.Save(3, "notes", strings.NewReader("a"))
+	first, err := s.Save(context.Background(), testCred, 3, "notes", strings.NewReader("a"))
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	second, err := s.Save(3, "notes", strings.NewReader("b"))
+	second, err := s.Save(context.Background(), testCred, 3, "notes", strings.NewReader("b"))
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -133,9 +142,9 @@ func TestSaveDeduplicatesWithoutExtension(t *testing.T) {
 }
 
 func TestSaveSanitizesPathLikeName(t *testing.T) {
-	s, dataDir := newTestStore(t)
+	s, fake := newTestStore(t)
 
-	apiPath, err := s.Save(4, "../../evil.txt", strings.NewReader("x"))
+	apiPath, err := s.Save(context.Background(), testCred, 4, "../../evil.txt", strings.NewReader("x"))
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -143,13 +152,11 @@ func TestSaveSanitizesPathLikeName(t *testing.T) {
 		t.Fatalf("apiPath = %q, want .attachments.4/evil.txt", apiPath)
 	}
 
-	inside := filepath.Join(dataDir, "attachments", "4", "evil.txt")
-	if _, err := os.Stat(inside); err != nil {
-		t.Fatalf("expected file inside the note dir: %v", err)
+	if !fake.Exists(testAuth, ".attachments.4/evil.txt") {
+		t.Fatalf("expected file inside the note dir")
 	}
-	outside := filepath.Join(dataDir, "attachments", "evil.txt")
-	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("file escaped the note dir: %v", err)
+	if fake.Exists(testAuth, "evil.txt") {
+		t.Fatalf("file escaped the note dir")
 	}
 }
 
@@ -157,34 +164,30 @@ func TestSaveRejectsEmptyName(t *testing.T) {
 	s, _ := newTestStore(t)
 
 	for _, name := range []string{"", ".", ".."} {
-		if _, err := s.Save(5, name, strings.NewReader("x")); !errors.Is(err, ErrInvalidPath) {
+		if _, err := s.Save(context.Background(), testCred, 5, name, strings.NewReader("x")); !errors.Is(err, ErrInvalidPath) {
 			t.Fatalf("Save(%q) error = %v, want ErrInvalidPath", name, err)
 		}
 	}
 }
 
 func TestSaveTooLarge(t *testing.T) {
-	s, _ := newTestStore(t)
+	s, fake := newTestStore(t)
 
-	_, err := s.Save(9, "big.bin", io.LimitReader(zeroReader{}, maxAttachmentBytes+1))
+	_, err := s.Save(context.Background(), testCred, 9, "big.bin", io.LimitReader(zeroReader{}, maxAttachmentBytes+1))
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("error = %v, want ErrTooLarge", err)
 	}
 
-	// No partial or temp files must be left behind.
-	entries, err := os.ReadDir(filepath.Join(s.root, "9"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("ReadDir: %v", err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("leftover files after a failed upload: %v", entries)
+	// No partial file must be left behind.
+	if fake.Exists(testAuth, ".attachments.9/big.bin") {
+		t.Fatalf("leftover file after a failed upload")
 	}
 }
 
 func TestOpenRejectsInvalidPaths(t *testing.T) {
 	s, _ := newTestStore(t)
 
-	if _, err := s.Save(7, "photo.png", strings.NewReader("x")); err != nil {
+	if _, err := s.Save(context.Background(), testCred, 7, "photo.png", strings.NewReader("x")); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -199,12 +202,12 @@ func TestOpenRejectsInvalidPaths(t *testing.T) {
 		".attachments.7photo.png",
 	}
 	for _, p := range bad {
-		if _, _, _, err := s.Open(7, p); !errors.Is(err, ErrInvalidPath) {
+		if _, _, _, err := s.Open(context.Background(), testCred, 7, p); !errors.Is(err, ErrInvalidPath) {
 			t.Fatalf("Open(%q) error = %v, want ErrInvalidPath", p, err)
 		}
 	}
 
-	if _, _, _, err := s.Open(7, ".attachments.7/photo.png"); err != nil {
+	if _, _, _, err := s.Open(context.Background(), testCred, 7, ".attachments.7/photo.png"); err != nil {
 		t.Fatalf("Open of the valid path failed: %v", err)
 	}
 }
@@ -212,18 +215,18 @@ func TestOpenRejectsInvalidPaths(t *testing.T) {
 func TestDeleteNote(t *testing.T) {
 	s, _ := newTestStore(t)
 
-	apiPath, err := s.Save(11, "photo.png", strings.NewReader("x"))
+	apiPath, err := s.Save(context.Background(), testCred, 11, "photo.png", strings.NewReader("x"))
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if err := s.DeleteNote(11); err != nil {
+	if err := s.DeleteNote(context.Background(), testCred, 11); err != nil {
 		t.Fatalf("DeleteNote: %v", err)
 	}
-	if _, _, _, err := s.Open(11, apiPath); err == nil {
+	if _, _, _, err := s.Open(context.Background(), testCred, 11, apiPath); err == nil {
 		t.Fatal("Open after DeleteNote succeeded, want error")
 	}
 	// Deleting an unknown note is not an error.
-	if err := s.DeleteNote(12); err != nil {
+	if err := s.DeleteNote(context.Background(), testCred, 12); err != nil {
 		t.Fatalf("DeleteNote(unknown) = %v, want nil", err)
 	}
 }

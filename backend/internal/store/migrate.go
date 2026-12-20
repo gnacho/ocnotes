@@ -20,9 +20,8 @@ import (
 var migrationsFS embed.FS
 
 // migrate applies any pending migrations in order, taking a verified
-// pre-migration backup first, and then backfills rows that still have an empty
-// owner. It must run before the HTTP server starts.
-func migrate(db *sql.DB, dbPath, owner string) error {
+// pre-migration backup first. It must run before the HTTP server starts.
+func migrate(db *sql.DB, dbPath string) error {
 	version, err := currentVersion(db)
 	if err != nil {
 		return err
@@ -56,7 +55,7 @@ func migrate(db *sql.DB, dbPath, owner string) error {
 		}
 	}
 
-	return backfill(db, owner)
+	return nil
 }
 
 func currentVersion(db *sql.DB) (int, error) {
@@ -136,33 +135,6 @@ func applyMigration(db *sql.DB, file string) error {
 	}
 
 	slog.Info("applied migration", "version", v, "file", file)
-	return nil
-}
-
-// backfill assigns rows that still have an empty user to the configured owner.
-// It refuses to start if such rows exist and no owner is configured, so that
-// pre-multiuser rows are never left invisible.
-func backfill(db *sql.DB, owner string) error {
-	var notes, settings int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM notes WHERE user = ''`).Scan(&notes); err != nil {
-		return fmt.Errorf("count unowned notes: %w", err)
-	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM settings WHERE user = ''`).Scan(&settings); err != nil {
-		return fmt.Errorf("count unowned settings: %w", err)
-	}
-	if notes == 0 && settings == 0 {
-		return nil
-	}
-	if owner == "" {
-		return fmt.Errorf("database has %d notes and %d settings rows without an owner; set OCNOTES_OWNER to the owner's graph id (UUID) before starting (refusing to leave rows invisible)", notes, settings)
-	}
-	if _, err := db.Exec(`UPDATE notes SET user = ? WHERE user = ''`, owner); err != nil {
-		return fmt.Errorf("backfill notes: %w", err)
-	}
-	if _, err := db.Exec(`UPDATE settings SET user = ? WHERE user = ''`, owner); err != nil {
-		return fmt.Errorf("backfill settings: %w", err)
-	}
-	slog.Info("backfilled owner rows", "notes", notes, "settings", settings, "owner_id", owner)
 	return nil
 }
 
