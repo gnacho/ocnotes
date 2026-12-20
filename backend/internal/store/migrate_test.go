@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"io/fs"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -61,73 +60,13 @@ func latestVersion(t *testing.T) int {
 	return max
 }
 
-func TestMigrateBackfillsLegacyRows(t *testing.T) {
-	db, path := openRawDB(t)
-	for _, stmt := range splitStatements(legacySchema) {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("apply legacy schema: %v", err)
-		}
-	}
-	if _, err := db.Exec(`INSERT INTO notes (title, content, category, favorite, modified, etag) VALUES ('legacy', 'body', 'cat', 0, 1, '1')`); err != nil {
-		t.Fatalf("insert legacy note: %v", err)
-	}
-
-	const owner = "owner-id"
-	if err := migrate(db, path, owner); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-
-	// user_version advanced to the latest migration.
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		t.Fatalf("user_version: %v", err)
-	}
-	if v != latestVersion(t) {
-		t.Fatalf("user_version = %d, want %d", v, latestVersion(t))
-	}
-
-	// Notes backfilled to the owner, none left unowned.
-	var unowned int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM notes WHERE user = ''`).Scan(&unowned); err != nil {
-		t.Fatalf("count unowned notes: %v", err)
-	}
-	if unowned != 0 {
-		t.Fatalf("%d unowned notes remain", unowned)
-	}
-	var owned int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM notes WHERE user = ?`, owner).Scan(&owned); err != nil {
-		t.Fatalf("count owned notes: %v", err)
-	}
-	if owned != 1 {
-		t.Fatalf("owned notes = %d, want 1", owned)
-	}
-
-	// Settings backfilled and primary key now composite (user, key).
-	var unownedSettings int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM settings WHERE user = ''`).Scan(&unownedSettings); err != nil {
-		t.Fatalf("count unowned settings: %v", err)
-	}
-	if unownedSettings != 0 {
-		t.Fatalf("%d unowned settings remain", unownedSettings)
-	}
-	var ddl string
-	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='settings'`).Scan(&ddl); err != nil {
-		t.Fatalf("settings ddl: %v", err)
-	}
-	if !strings.Contains(ddl, "PRIMARY KEY (user, key)") {
-		t.Fatalf("settings primary key not composite; ddl = %s", ddl)
-	}
-	var val string
-	if err := db.QueryRow(`SELECT value FROM settings WHERE user = ? AND key = 'notesPath'`, owner).Scan(&val); err != nil {
-		t.Fatalf("settings value: %v", err)
-	}
-	if val != "Legacy" {
-		t.Fatalf("settings notesPath = %q, want Legacy", val)
-	}
-}
-
 func TestFreshDatabaseReachesLatestVersion(t *testing.T) {
-	s := openTestStore(t)
+	s, err := Open(t.TempDir(), "", nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer s.Close()
+
 	var v int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatalf("user_version: %v", err)
@@ -137,30 +76,10 @@ func TestFreshDatabaseReachesLatestVersion(t *testing.T) {
 	}
 }
 
-func TestMigrateFailsFastWithoutOwner(t *testing.T) {
-	db, path := openRawDB(t)
-	for _, stmt := range splitStatements(legacySchema) {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("apply legacy schema: %v", err)
-		}
-	}
-	if _, err := db.Exec(`INSERT INTO notes (title, content, category, favorite, modified, etag) VALUES ('legacy', 'body', 'cat', 0, 1, '1')`); err != nil {
-		t.Fatalf("insert legacy note: %v", err)
-	}
-
-	err := migrate(db, path, "")
-	if err == nil {
-		t.Fatal("migrate with no owner and legacy rows succeeded, want fail-fast error")
-	}
-	if !strings.Contains(err.Error(), "OCNOTES_OWNER") {
-		t.Fatalf("error = %q, want it to mention OCNOTES_OWNER", err)
-	}
-}
-
 func TestSecondOpenIsNoOp(t *testing.T) {
 	dir := t.TempDir()
 
-	s1, err := Open(dir, "")
+	s1, err := Open(dir, "", nil)
 	if err != nil {
 		t.Fatalf("first Open: %v", err)
 	}
@@ -168,7 +87,7 @@ func TestSecondOpenIsNoOp(t *testing.T) {
 
 	before := backupFiles(t, dir)
 
-	s2, err := Open(dir, "")
+	s2, err := Open(dir, "", nil)
 	if err != nil {
 		t.Fatalf("second Open: %v", err)
 	}
@@ -185,6 +104,56 @@ func TestSecondOpenIsNoOp(t *testing.T) {
 	after := backupFiles(t, dir)
 	if len(after) != len(before) {
 		t.Fatalf("second Open took a backup; before=%d files after=%d files", len(before), len(after))
+	}
+}
+
+// TestMigration003AddsNotesIndex applies the full migration chain to a raw
+// database seeded with the historical 001 schema and asserts the notes_index
+// table is created while the old notes/settings rows are left untouched (no
+// backfill anymore).
+func TestMigration003AddsNotesIndex(t *testing.T) {
+	db, path := openRawDB(t)
+	for _, stmt := range splitStatements(legacySchema) {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("apply legacy schema: %v", err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO notes (title, content, category, favorite, modified, etag) VALUES ('legacy', 'body', 'cat', 0, 1, '1')`); err != nil {
+		t.Fatalf("insert legacy note: %v", err)
+	}
+
+	if err := migrate(db, path); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		t.Fatalf("user_version: %v", err)
+	}
+	if v != latestVersion(t) {
+		t.Fatalf("user_version = %d, want %d", v, latestVersion(t))
+	}
+
+	// notes_index now exists.
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='notes_index'`).Scan(&ddl); err != nil {
+		t.Fatalf("notes_index table missing: %v", err)
+	}
+
+	// Old notes and settings rows are left untouched.
+	var notes int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM notes`).Scan(&notes); err != nil {
+		t.Fatalf("count notes: %v", err)
+	}
+	if notes != 1 {
+		t.Fatalf("notes count = %d, want 1 (legacy row untouched)", notes)
+	}
+	var settings int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settings); err != nil {
+		t.Fatalf("count settings: %v", err)
+	}
+	if settings != 2 {
+		t.Fatalf("settings count = %d, want 2 (legacy rows untouched)", settings)
 	}
 }
 
