@@ -43,6 +43,7 @@ Migrate the real production data (4 notes in `notes.db` on CT 4125) into real We
 - [ ] New binary deployed and running on CT 4125.
 - [ ] E2E validation results (curl, Playwright, manual Iotas/Android) attached to the PR or issue.
 - [ ] Documented, verified rollback steps.
+- [ ] README's "the notes are not files" caveat (added in #73, closing #72) revised now that it's false.
 
 ## Acceptance Criteria
 

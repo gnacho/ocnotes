@@ -13,7 +13,7 @@ updated: "2026-12-20"
 
 Note content and metadata (title, category, favorite) live exclusively in `notes.db` (SQLite), a store private to the ocnotes daemon. The real Nextcloud Notes app stores notes as actual `.md` files inside the user's own storage (category = folder); ocnotes claims to be a drop-in of that API but diverges on this point: content is opaque to the user, not greppable, not backed up by the user's own OpenCloud backups, not editable outside ocnotes' clients.
 
-Issue: https://github.com/gnacho/ocnotes/issues/75
+Issue: https://github.com/gnacho/ocnotes/issues/75. Follows [#72](https://github.com/gnacho/ocnotes/issues/72) ("the notes are not files"), closed earlier the same day by [#73](https://github.com/gnacho/ocnotes/pull/73), which only documented the limitation in the README instead of fixing it. This plan is the actual fix; the README caveat added in #73 becomes false once Phase 2 ships and must be revised then.
 
 ## Target Outcome
 
@@ -65,6 +65,7 @@ Note content and attachments live as real files in the user's own OpenCloud spac
 - [ ] The 4 production notes are migrated with identical title/content/category/favorite, verified note-by-note.
 - [ ] Web extension, Iotas and ocnotes-android all work unmodified against the new backend in production (verified E2E, not just "should work").
 - [ ] Rollback path (old binary + `notes.db` backup) verified available before the production cutover.
+- [ ] README's "the notes are not files" caveat (added in #73) is revised to match the new reality.
 - [ ] Both phases closed with a merged PR each, referencing issue #75.
 
 ## Testing Strategy
