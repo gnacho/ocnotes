@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 const client = vi.hoisted(() => ({
@@ -106,5 +109,23 @@ describe('a request that is not proxied is reported, not swallowed', () => {
     const api = useNotesApi()
 
     await expect(api.getAttachmentBlob(1, 'a.png')).resolves.toBe(blob)
+  })
+})
+
+describe('the misrouting message points somewhere real', () => {
+  // The first version of this message named deploy/README.md, copied over from
+  // a sibling repo where that file exists. It does not exist here, so the one
+  // message whose job is to say where to look said it wrong (gnacho/ocnotes#83).
+  it('names a file that is actually in the repository', () => {
+    let message = ''
+    try {
+      assertJson('/x', '<html></html>', { 'content-type': 'text/html' })
+    } catch (e) {
+      message = (e as Error).message
+    }
+
+    const named = message.match(/see ([^)]+)\)/)?.[1]
+    expect(named).toBeTruthy()
+    expect(existsSync(resolve(__dirname, '../../..', named as string))).toBe(true)
   })
 })
