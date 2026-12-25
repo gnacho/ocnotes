@@ -23,9 +23,28 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          # The patched minor instead of the exact go.mod version: with a
-          # pinned patch govulncheck flags standard library issues that Go
-          # already fixed (see the same change in ocnews #74).
+          # The patched minor (1.26.x), neither go.mod nor 'stable'. All three
+          # were tested in ocnews #206/#207, and the other two fail:
+          #   go-version-file  installs go.mod's exact patch, and govulncheck
+          #                    then flags stdlib CVEs that Go fixed in later
+          #                    patches. The security job blocks on govulncheck.
+          #   stable           newest minor. Not blocked in THIS repo today,
+          #                    which has no golangci-lint - but it takes ocnews
+          #                    down ("panic: file requires newer Go version
+          #                    go1.27 (application built with go1.26)"), because
+          #                    golangci-lint ships a binary built against the
+          #                    previous minor. Pinned here too so the two
+          #                    backends stay on one answer and adding a linter
+          #                    later does not break CI.
+          # check-latest refreshes the manifest so it does not stick to an
+          # older patch within the minor.
+          #
+          # When a dependency raises go.mod's `go` directive to 1.27 this goes
+          # red with "go.mod requires go >= 1.27.0 (running go 1.26.x;
+          # GOTOOLCHAIN=local)" - setup-go v7 sets GOTOOLCHAIN=local. #91
+          # already moved this module from go 1.25.0 to go 1.26.0, so the
+          # mechanism is live. The red is the correct signal, not a line to
+          # bump blindly: raise the minor here and check golangci-lint first.
           go-version: '1.26.x'
           check-latest: true
           cache: true
@@ -50,6 +69,28 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
+          # The patched minor (1.26.x), neither go.mod nor 'stable'. All three
+          # were tested in ocnews #206/#207, and the other two fail:
+          #   go-version-file  installs go.mod's exact patch, and govulncheck
+          #                    then flags stdlib CVEs that Go fixed in later
+          #                    patches. The security job blocks on govulncheck.
+          #   stable           newest minor. Not blocked in THIS repo today,
+          #                    which has no golangci-lint - but it takes ocnews
+          #                    down ("panic: file requires newer Go version
+          #                    go1.27 (application built with go1.26)"), because
+          #                    golangci-lint ships a binary built against the
+          #                    previous minor. Pinned here too so the two
+          #                    backends stay on one answer and adding a linter
+          #                    later does not break CI.
+          # check-latest refreshes the manifest so it does not stick to an
+          # older patch within the minor.
+          #
+          # When a dependency raises go.mod's `go` directive to 1.27 this goes
+          # red with "go.mod requires go >= 1.27.0 (running go 1.26.x;
+          # GOTOOLCHAIN=local)" - setup-go v7 sets GOTOOLCHAIN=local. #91
+          # already moved this module from go 1.25.0 to go 1.26.0, so the
+          # mechanism is live. The red is the correct signal, not a line to
+          # bump blindly: raise the minor here and check golangci-lint first.
           go-version: '1.26.x'
           check-latest: true
           cache: true
