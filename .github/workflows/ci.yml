@@ -80,7 +80,7 @@ jobs:
           govulncheck ./...
 
   extension:
-    name: Extension (types, build)
+    name: Extension (types, tests, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
