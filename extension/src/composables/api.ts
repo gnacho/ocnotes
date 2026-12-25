@@ -11,23 +11,51 @@ export interface Settings {
   editorFontSize?: string
 }
 
+// axios does not fail on a body it cannot parse: its default transform runs
+// JSON.parse inside a try/catch and hands back the raw text when that throws.
+// So a request that is not proxied to the service - the web UI answers 200 with
+// its own index.html - used to arrive here as a *string*, every caller that read
+// a property off it got undefined, and nothing named the route or the proxy.
+function contentTypeOf(headers: unknown): string {
+  if (!headers) return ''
+  const h = headers as { get?: (name: string) => unknown; [key: string]: unknown }
+  if (typeof h.get === 'function') return String(h.get('content-type') ?? '')
+  return String(h['content-type'] ?? h['Content-Type'] ?? '')
+}
+
+export function assertJson(path: string, data: unknown, headers: unknown): void {
+  // An empty body carries nothing to misread, so it is left alone: a restore
+  // answers without one.
+  const empty = data === null || data === undefined || (typeof data === 'string' && data.trim() === '')
+  if (empty) return
+  if (contentTypeOf(headers).includes('json')) return
+  throw new Error(
+    `${path} answered ${contentTypeOf(headers) || 'an untyped response'} instead of JSON: ` +
+      'the API route is not proxied to the service. The proxy block is missing (see deploy/README.md).',
+  )
+}
+
 export function useNotesApi() {
   const client = useClientService()
 
   async function get<T>(path: string, params: Record<string, string> = {}): Promise<T> {
     const usp = new URLSearchParams(params)
     const qs = usp.toString()
-    const { data } = await client.httpAuthenticated.get(`${BASE}${path}${qs ? `?${qs}` : ''}`)
+    const url = `${BASE}${path}${qs ? `?${qs}` : ''}`
+    const { data, headers } = await client.httpAuthenticated.get(url)
+    assertJson(url, data, headers)
     return data as T
   }
 
   async function post<T>(path: string, body?: unknown): Promise<T> {
-    const { data } = await client.httpAuthenticated.post(`${BASE}${path}`, body ?? {})
+    const { data, headers } = await client.httpAuthenticated.post(`${BASE}${path}`, body ?? {})
+    assertJson(`${BASE}${path}`, data, headers)
     return data as T
   }
 
   async function put<T>(path: string, body?: unknown): Promise<T> {
-    const { data } = await client.httpAuthenticated.put(`${BASE}${path}`, body ?? {})
+    const { data, headers } = await client.httpAuthenticated.put(`${BASE}${path}`, body ?? {})
+    assertJson(`${BASE}${path}`, data, headers)
     return data as T
   }
 
