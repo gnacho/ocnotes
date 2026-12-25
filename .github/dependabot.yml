@@ -25,6 +25,25 @@ updates:
           - '@opencloud-eu/*'
         update-types:
           - major
+      # vue-router@5.7.7 peers vue at '^3.5.34 || ^3.6.0-0 || ^4.0.0-0', so the
+      # router has to cross a Vue major with the framework.
+      #
+      # vue-tsc is deliberately NOT here despite the name, and a 'vue*' pattern
+      # would have included it. It peers only 'typescript: >=5.0.0' and nothing
+      # from Vue at all - it ships from vuejs/language-tools on its own track,
+      # currently 3.4.4 against vue 3.5.48. Grouping it would hold a Vue major
+      # hostage to an unrelated tool.
+      vue-major:
+        patterns:
+          - 'vue'
+          - 'vue-router'
+        update-types:
+          - major
+      # No vitest group here on purpose. This extension has vitest but not
+      # @vitest/coverage-v8, so there is nothing to group - which is also why
+      # #96 could be rebased in place while the same upgrade in ocnews had to
+      # be replaced by a combined pull request (gnacho/ocnews#209). A group
+      # matching one package is a no-op that looks like protection.
 
   - package-ecosystem: gomod
     directory: /backend
