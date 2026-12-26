@@ -42,10 +42,13 @@ Two things are easy to assume wrong, and both cost an evening:
 - **A third-party client has to be set up by hand.** The Nextcloud login flow v2 is
   not implemented ([#30](https://github.com/gnacho/ocnotes/issues/30)), so a client
   whose account setup only opens a browser cannot be added at all.
-  [Iotas](https://github.com/nerzhul/iotas), the client this backend targets, is in
-  that group today: its API calls work, its onboarding does not. A client that lets
-  you type the server URL, a user name and a password does work, as long as that
-  password is an OpenCloud **app token** and not your login password.
+  [Iotas](https://gitlab.gnome.org/World/iotas), the client this backend targets, is
+  in that group today: its API calls work, its onboarding does not. Manual app
+  password entry has been requested upstream
+  ([World/iotas#283](https://gitlab.gnome.org/World/iotas/-/issues/283)), which would
+  be enough on its own. A client that lets you type the server URL, a user name and a
+  password does work, as long as that password is an OpenCloud **app token** and not
+  your login password.
 
 > **This is beta software.** It is in active development, APIs and behavior
 > may change, and you may hit bugs. Point it at your test server first and
