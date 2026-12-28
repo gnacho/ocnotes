@@ -19,23 +19,32 @@ type PendingAction = { kind: 'select'; note: Note } | { kind: 'new' } | { kind: 
 const pendingAction = ref<PendingAction | null>(null)
 const showUnsavedDialog = ref(false)
 
-function selectNote(note: Note) {
-  if (note === state.activeNote) return
-  if (editorRef.value?.isDirty()) {
-    pendingAction.value = { kind: 'select', note }
+function applyAction(action: PendingAction) {
+  if (action.kind === 'select') {
+    state.activeNote = action.note
+  } else if (action.kind === 'trash') {
+    setView('trash')
+  } else {
+    showNewNote.value = true
+  }
+}
+
+async function requestAction(action: PendingAction) {
+  if (editorRef.value && !(await editorRef.value.flush())) {
+    pendingAction.value = action
     showUnsavedDialog.value = true
     return
   }
-  state.activeNote = note
+  applyAction(action)
+}
+
+function selectNote(note: Note) {
+  if (note === state.activeNote) return
+  void requestAction({ kind: 'select', note })
 }
 
 function openTrash() {
-  if (editorRef.value?.isDirty()) {
-    pendingAction.value = { kind: 'trash' }
-    showUnsavedDialog.value = true
-    return
-  }
-  setView('trash')
+  void requestAction({ kind: 'trash' })
 }
 
 function handleDeleted() {
@@ -46,12 +55,7 @@ function handleDeleted() {
 const showNewNote = ref(false)
 
 function newNote() {
-  if (editorRef.value?.isDirty()) {
-    pendingAction.value = { kind: 'new' }
-    showUnsavedDialog.value = true
-    return
-  }
-  showNewNote.value = true
+  void requestAction({ kind: 'new' })
 }
 
 function proceed() {
@@ -59,13 +63,7 @@ function proceed() {
   pendingAction.value = null
   showUnsavedDialog.value = false
   if (!action) return
-  if (action.kind === 'select') {
-    state.activeNote = action.note
-  } else if (action.kind === 'trash') {
-    setView('trash')
-  } else {
-    showNewNote.value = true
-  }
+  applyAction(action)
 }
 
 function discardChanges() {
@@ -76,8 +74,7 @@ function discardChanges() {
 async function saveChanges() {
   const editor = editorRef.value
   if (!editor) return
-  await editor.save()
-  if (editor.isDirty()) return
+  if (!(await editor.flush())) return
   proceed()
 }
 
@@ -200,10 +197,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
 
     <ModalDialog
       v-if="showUnsavedDialog"
-      :title="$gettext('Unsaved changes')"
+      :title="$gettext('Changes not saved')"
       @close="cancelUnsaved"
     >
-      <p>{{ $gettext('You have unsaved changes. Save them before leaving this note?') }}</p>
+      <p>{{ $gettext('Your latest changes could not be saved. Try again, or discard them and continue.') }}</p>
       <footer class="modal-actions">
         <button type="button" class="oc-button oc-button-outline" @click="cancelUnsaved">
           {{ $gettext('Cancel') }}
@@ -212,7 +209,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
           {{ $gettext('Discard') }}
         </button>
         <button type="button" class="oc-button oc-button-primary oc-button-filled" @click="saveChanges">
-          {{ $gettext('Save') }}
+          {{ $gettext('Try again') }}
         </button>
       </footer>
     </ModalDialog>
