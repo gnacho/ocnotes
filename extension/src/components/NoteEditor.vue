@@ -18,22 +18,15 @@ import {
 import type { Note } from '../stores/notes'
 import { state, toggleZenMode } from '../stores/notes'
 import { useNotesApi } from '../composables/api'
+import { createAutosave } from '../composables/autosave'
 import { createDirtyBaseline, hasUnsavedChanges } from '../utils/dirty'
+import { responseData, responseStatus } from '../utils/save'
 import { useGettext } from 'vue3-gettext'
 import ModalDialog from './ModalDialog.vue'
 
 const { $gettext } = useGettext()
 
-const saveClasses = computed(() => [
-  'btn-save',
-  'oc-button',
-  'oc-button-primary',
-  'oc-button-filled',
-  'shadow-md',
-  'hover:brightness-110',
-  'duration-150',
-  'ease-out',
-])
+const AUTOSAVE_DELAY = 1000
 
 const emit = defineEmits<{
   deleted: [id: number]
@@ -46,7 +39,6 @@ const props = defineProps<{
 const api = useNotesApi()
 const title = ref(props.note.title)
 const content = ref(props.note.content)
-const saving = ref(false)
 const error = ref<string | null>(null)
 const showConfirmDelete = ref(false)
 
@@ -96,10 +88,6 @@ watch(
   },
 )
 
-const isDirty = computed(() =>
-  hasUnsavedChanges(dirtyBaseline.value, title.value, content.value),
-)
-
 function currentContent(): string {
   return editor.getContent()
 }
@@ -111,6 +99,45 @@ function isDirtyNow(): boolean {
   return hasUnsavedChanges(dirtyBaseline.value, title.value, currentContent())
 }
 
+interface SaveSnapshot {
+  title: string
+  content: string
+}
+
+function readSnapshot(): SaveSnapshot {
+  return { title: title.value, content: currentContent() }
+}
+
+// Bumped whenever the editor moves to another note, discards or deletes, so an
+// in-flight request from the previous session cannot touch the current note.
+let session = 0
+
+function conflictMessage(): string {
+  return $gettext('This note changed on the server. Reload the page to get the latest version before editing again.')
+}
+
+function saveErrorMessage(e: unknown): string {
+  if (responseStatus(e) === 412) return conflictMessage()
+  return e instanceof Error ? e.message : String(e)
+}
+
+const autosave = createAutosave({
+  delay: AUTOSAVE_DELAY,
+  isDirty: isDirtyNow,
+  save: () => saveSnapshot(readSnapshot()),
+  onError: (e) => {
+    error.value = saveErrorMessage(e)
+  },
+})
+const saveStatus = autosave.status
+
+const saveStatusText = computed(() => {
+  if (saveStatus.value === 'saving') return $gettext('Saving...')
+  if (saveStatus.value === 'saved') return $gettext('Saved')
+  if (saveStatus.value === 'error') return $gettext('Not saved')
+  return ''
+})
+
 const categories = computed(() => {
   const set = new Set<string>()
   for (const n of state.notes) {
@@ -121,6 +148,8 @@ const categories = computed(() => {
 })
 
 function resetTo(n: Note) {
+  session++
+  autosave.reset()
   revokeAttachments()
   title.value = n.title
   editor.setContent(n.content)
@@ -207,36 +236,83 @@ function onWindowKeydown(e: KeyboardEvent) {
   const mod = e.ctrlKey || e.metaKey
   if (mod && e.key.toLowerCase() === 's') {
     e.preventDefault()
-    void save()
+    void autosave.flush()
   }
 }
 
 /* ----- api actions ----- */
-async function save() {
-  saving.value = true
+async function requestSave(id: number, payload: Partial<Note>, etag: string): Promise<Note | undefined> {
+  const resp = await api.updateNote(id, payload, etag)
+  return (resp as { data?: Note }).data
+}
+
+function applySaved(
+  id: number,
+  sessionAtStart: number,
+  snapshot: SaveSnapshot,
+  updated?: Note,
+) {
+  if (props.note.id !== id || session !== sessionAtStart) return
+  const savedTitle = updated?.title ?? snapshot.title
+  const savedContent = snapshot.content
+  props.note.title = savedTitle
+  props.note.content = savedContent
+  if (updated?.etag) props.note.etag = updated.etag
+  props.note.modified = updated?.modified ?? Date.now() / 1000
+  if (title.value === snapshot.title) title.value = savedTitle
+  if (currentContent() === snapshot.content) content.value = savedContent
+  dirtyBaseline.value = createDirtyBaseline(savedTitle, savedContent)
   error.value = null
+}
+
+async function saveSnapshot(snapshot: SaveSnapshot): Promise<void> {
+  const id = props.note.id
+  const sessionAtStart = session
+  error.value = null
+  const payload: Partial<Note> = {}
+  if (snapshot.title !== dirtyBaseline.value.title) payload.title = snapshot.title
+  if (snapshot.content !== dirtyBaseline.value.content) payload.content = snapshot.content
+  if (!Object.keys(payload).length) return
+
   try {
-    const current = editor.getContent()
-    const payload: Partial<Note> = {}
-    if (title.value !== dirtyBaseline.value.title) payload.title = title.value
-    if (current !== dirtyBaseline.value.content) payload.content = current
-    if (!Object.keys(payload).length) return
-    const resp = await api.updateNote(props.note.id, payload, props.note.etag)
-    const updated = (resp as { data?: Note }).data
-    Object.assign(props.note, payload, {
-      etag: updated?.etag ?? props.note.etag,
-      modified: updated?.modified ?? Date.now() / 1000,
-    })
-    dirtyBaseline.value = createDirtyBaseline(title.value, current)
-    content.value = current
+    const updated = await requestSave(id, payload, props.note.etag)
+    applySaved(id, sessionAtStart, snapshot, updated)
+    return
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    saving.value = false
+    if (responseStatus(e) !== 412) throw e
+    if (props.note.id !== id || session !== sessionAtStart) return
+    const current = responseData<Note>(e)
+    if (!current?.etag) throw new Error(conflictMessage())
+    // The server rejected the stale etag and returned the current note. Adopt
+    // its etag and retry once with the full local snapshot; a second 412 is
+    // reported as a conflict instead of looping with stale etags.
+    props.note.etag = current.etag
+    if (typeof current.modified === 'number') props.note.modified = current.modified
+  }
+
+  try {
+    const updated = await requestSave(
+      id,
+      { title: snapshot.title, content: snapshot.content },
+      props.note.etag,
+    )
+    applySaved(id, sessionAtStart, snapshot, updated)
+  } catch (e) {
+    if (responseStatus(e) === 412) {
+      const newer = responseData<Note>(e)
+      if (props.note.id === id && session === sessionAtStart && newer?.etag) {
+        props.note.etag = newer.etag
+        if (typeof newer.modified === 'number') props.note.modified = newer.modified
+      }
+      throw new Error(conflictMessage())
+    }
+    throw e
   }
 }
 
 async function remove() {
+  session++
+  autosave.reset()
   error.value = null
   try {
     await api.deleteNote(props.note.id)
@@ -253,6 +329,7 @@ function confirmDelete() {
 }
 
 async function toggleFavorite() {
+  if (!(await autosave.flush())) return
   const fav = !props.note.favorite
   error.value = null
   try {
@@ -266,6 +343,7 @@ async function toggleFavorite() {
 }
 
 async function changeCategory(cat: string) {
+  if (!(await autosave.flush())) return
   error.value = null
   try {
     const resp = await api.updateNote(
@@ -281,25 +359,29 @@ async function changeCategory(cat: string) {
   }
 }
 
-onMounted(() => {
-  window.addEventListener('keydown', onWindowKeydown)
-  dirtyBaseline.value = createDirtyBaseline(title.value, editor.getContent())
-  content.value = dirtyBaseline.value.content
+watch([title, content], () => {
+  if (isDirtyNow()) autosave.schedule()
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
-onBeforeUnmount(revokeAttachments)
 
 function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!isDirtyNow() && saveStatus.value !== 'saving') return
   e.preventDefault()
   e.returnValue = ''
 }
 
-watch(isDirty, (dirty) => {
-  if (dirty) window.addEventListener('beforeunload', onBeforeUnload)
-  else window.removeEventListener('beforeunload', onBeforeUnload)
+onMounted(() => {
+  window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener('beforeunload', onBeforeUnload)
+  dirtyBaseline.value = createDirtyBaseline(title.value, editor.getContent())
+  content.value = dirtyBaseline.value.content
 })
-
-onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWindowKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  void autosave.flush()
+  autosave.dispose()
+})
+onBeforeUnmount(revokeAttachments)
 
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
@@ -412,7 +494,7 @@ watch(
   { immediate: true },
 )
 
-defineExpose({ isDirty: isDirtyNow, save, discard })
+defineExpose({ isDirty: isDirtyNow, flush: () => autosave.flush(), save: () => autosave.flush(), discard })
 </script>
 
 <template>
@@ -480,9 +562,13 @@ defineExpose({ isDirty: isDirtyNow, save, discard })
       >
         <Minimize2 :size="18" />
       </button>
-      <button :class="saveClasses" :disabled="saving" @click="save">
-        {{ saving ? '…' : $gettext('Save') }}
-      </button>
+      <span
+        v-if="saveStatus !== 'idle'"
+        class="save-status"
+        :class="`save-status-${saveStatus}`"
+        role="status"
+        aria-live="polite"
+      >{{ saveStatusText }}</span>
       <button
         class="oc-button oc-button-raw icon-btn danger"
         :aria-label="$gettext('Delete')"

@@ -281,7 +281,7 @@ async function saveSettings() {
       <dl class="shortcut-list">
         <div><dt><kbd>Ctrl</kbd> + <kbd>N</kbd></dt><dd>{{ $gettext('New note') }}</dd></div>
         <div><dt><kbd>Ctrl</kbd> + <kbd>F</kbd></dt><dd>{{ $gettext('Search notes') }}</dd></div>
-        <div><dt><kbd>Ctrl</kbd> + <kbd>S</kbd></dt><dd>{{ $gettext('Save note') }}</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>S</kbd></dt><dd>{{ $gettext('Save now') }}</dd></div>
         <div><dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>{{ $gettext('Undo') }}</dd></div>
         <div><dt><kbd>Ctrl</kbd> + <kbd>Y</kbd></dt><dd>{{ $gettext('Redo') }}</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>{{ $gettext('Back or exit zen mode') }}</dd></div>
