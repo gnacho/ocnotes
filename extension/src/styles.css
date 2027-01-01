@@ -23,6 +23,16 @@
   min-height: 2.25rem;
 }
 
+.notes-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.85rem;
+  border-bottom: 1px solid var(--oc-role-outline-variant);
+  background: var(--oc-role-surface-container);
+}
+
 /* Body layout: 3 columns */
 .notes-body {
   display: flex;

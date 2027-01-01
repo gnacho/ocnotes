@@ -20,7 +20,7 @@ import { state, toggleZenMode } from '../stores/notes'
 import { useNotesApi } from '../composables/api'
 import { createAutosave } from '../composables/autosave'
 import { createDirtyBaseline, hasUnsavedChanges } from '../utils/dirty'
-import { responseData, responseStatus } from '../utils/save'
+import { responseStatus, saveNote } from '../utils/save'
 import { useGettext } from 'vue3-gettext'
 import ModalDialog from './ModalDialog.vue'
 
@@ -112,6 +112,10 @@ function readSnapshot(): SaveSnapshot {
 // in-flight request from the previous session cannot touch the current note.
 let session = 0
 
+// The note that the editor saves to. It is props.note, except for a moment
+// after a conflict, until the copy gets here as the active note.
+let target = props.note
+
 function conflictMessage(): string {
   return $gettext('This note changed on the server. Reload the page to get the latest version before editing again.')
 }
@@ -149,6 +153,7 @@ const categories = computed(() => {
 
 function resetTo(n: Note) {
   session++
+  target = n
   autosave.reset()
   revokeAttachments()
   title.value = n.title
@@ -159,7 +164,12 @@ function resetTo(n: Note) {
   showConfirmDelete.value = false
 }
 
-watch(() => props.note, resetTo)
+watch(
+  () => props.note,
+  (n) => {
+    if (n !== target) resetTo(n)
+  },
+)
 
 // Clear the pending edits, used when the user chooses to discard them.
 function discard() {
@@ -241,24 +251,19 @@ function onWindowKeydown(e: KeyboardEvent) {
 }
 
 /* ----- api actions ----- */
-async function requestSave(id: number, payload: Partial<Note>, etag: string): Promise<Note | undefined> {
-  const resp = await api.updateNote(id, payload, etag)
-  return (resp as { data?: Note }).data
-}
-
 function applySaved(
   id: number,
   sessionAtStart: number,
   snapshot: SaveSnapshot,
   updated?: Note,
 ) {
-  if (props.note.id !== id || session !== sessionAtStart) return
+  if (target.id !== id || session !== sessionAtStart) return
   const savedTitle = updated?.title ?? snapshot.title
   const savedContent = snapshot.content
-  props.note.title = savedTitle
-  props.note.content = savedContent
-  if (updated?.etag) props.note.etag = updated.etag
-  props.note.modified = updated?.modified ?? Date.now() / 1000
+  target.title = savedTitle
+  target.content = savedContent
+  if (updated?.etag) target.etag = updated.etag
+  target.modified = updated?.modified ?? Date.now() / 1000
   if (title.value === snapshot.title) title.value = savedTitle
   if (currentContent() === snapshot.content) content.value = savedContent
   dirtyBaseline.value = createDirtyBaseline(savedTitle, savedContent)
@@ -266,7 +271,7 @@ function applySaved(
 }
 
 async function saveSnapshot(snapshot: SaveSnapshot): Promise<void> {
-  const id = props.note.id
+  const note = target
   const sessionAtStart = session
   error.value = null
   const payload: Partial<Note> = {}
@@ -274,40 +279,26 @@ async function saveSnapshot(snapshot: SaveSnapshot): Promise<void> {
   if (snapshot.content !== dirtyBaseline.value.content) payload.content = snapshot.content
   if (!Object.keys(payload).length) return
 
-  try {
-    const updated = await requestSave(id, payload, props.note.etag)
-    applySaved(id, sessionAtStart, snapshot, updated)
-    return
-  } catch (e) {
-    if (responseStatus(e) !== 412) throw e
-    if (props.note.id !== id || session !== sessionAtStart) return
-    const current = responseData<Note>(e)
-    if (!current?.etag) throw new Error(conflictMessage())
-    // The server rejected the stale etag and returned the current note. Adopt
-    // its etag and retry once with the full local snapshot; a second 412 is
-    // reported as a conflict instead of looping with stale etags.
-    props.note.etag = current.etag
-    if (typeof current.modified === 'number') props.note.modified = current.modified
-  }
+  const copyTitle = `${snapshot.title || note.title} (${$gettext('conflicted copy')})`
+  const { saved, current, copy } = await saveNote(api, note, payload, snapshot, copyTitle)
+  if (current && copy) keepCopy(note, current, copy, snapshot, sessionAtStart)
+  else applySaved(note.id, sessionAtStart, snapshot, saved)
+}
 
-  try {
-    const updated = await requestSave(
-      id,
-      { title: snapshot.title, content: snapshot.content },
-      props.note.etag,
-    )
-    applySaved(id, sessionAtStart, snapshot, updated)
-  } catch (e) {
-    if (responseStatus(e) === 412) {
-      const newer = responseData<Note>(e)
-      if (props.note.id === id && session === sessionAtStart && newer?.etag) {
-        props.note.etag = newer.etag
-        if (typeof newer.modified === 'number') props.note.modified = newer.modified
-      }
-      throw new Error(conflictMessage())
-    }
-    throw e
-  }
+// The note changed elsewhere. It shows the version of the server again, and the
+// editor goes on with the copy, so typing is not interrupted.
+function keepCopy(note: Note, current: Note, copy: Note, snapshot: SaveSnapshot, sessionAtStart: number) {
+  Object.assign(note, current)
+  state.notes = [copy, ...state.notes]
+  state.notice = $gettext(
+    'This note was also changed on another device. Your text is now in "%{title}", and the original keeps the other version.',
+    { title: copy.title },
+  )
+  if (target !== note || session !== sessionAtStart) return
+  target = state.notes[0]
+  if (title.value === snapshot.title) title.value = copy.title
+  dirtyBaseline.value = createDirtyBaseline(copy.title, snapshot.content)
+  if (state.activeNote?.id === note.id) state.activeNote = target
 }
 
 async function remove() {
@@ -330,15 +321,15 @@ function confirmDelete() {
 
 async function toggleFavorite() {
   if (!(await autosave.flush())) return
-  const fav = !props.note.favorite
+  const fav = !target.favorite
   error.value = null
   try {
-    const resp = await api.updateNote(props.note.id, { favorite: fav }, props.note.etag)
+    const resp = await api.updateNote(target.id, { favorite: fav }, target.etag)
     const updated = (resp as { data?: Note }).data
-    props.note.favorite = fav
-    if (updated?.etag) props.note.etag = updated.etag
+    target.favorite = fav
+    if (updated?.etag) target.etag = updated.etag
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = saveErrorMessage(e)
   }
 }
 
@@ -347,15 +338,15 @@ async function changeCategory(cat: string) {
   error.value = null
   try {
     const resp = await api.updateNote(
-      props.note.id,
+      target.id,
       { category: cat },
-      props.note.etag,
+      target.etag,
     )
     const updated = (resp as { data?: Note }).data
-    props.note.category = cat
-    if (updated?.etag) props.note.etag = updated.etag
+    target.category = cat
+    if (updated?.etag) target.etag = updated.etag
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = saveErrorMessage(e)
   }
 }
 
