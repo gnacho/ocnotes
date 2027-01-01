@@ -30,6 +30,7 @@ interface AppState {
   zenMode: boolean
   loading: boolean
   error: string | null
+  notice: string | null
   sidebarOpen: boolean
   editorFont: string
   editorFontSize: number
@@ -51,6 +52,7 @@ export const state = reactive<AppState>({
   zenMode: false,
   loading: false,
   error: null,
+  notice: null,
   sidebarOpen: true,
   editorFont: 'default',
   editorFontSize: 15,

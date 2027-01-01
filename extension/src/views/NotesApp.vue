@@ -155,6 +155,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
 
 <template>
   <main :class="['notes-app', { 'zen-mode': state.zenMode }]">
+    <div v-if="state.notice" class="notes-notice" role="status">
+      <span>{{ state.notice }}</span>
+      <button type="button" class="oc-button oc-button-outline" @click="state.notice = null">
+        {{ $gettext('Close') }}
+      </button>
+    </div>
     <div class="notes-body">
       <aside v-if="state.sidebarOpen && !state.zenMode" class="notes-sidebar">
         <SidebarNav @request-new-note="newNote" @request-trash="openTrash" />

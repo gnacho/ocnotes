@@ -80,7 +80,9 @@
     "No deleted notes": "No hay notas eliminadas",
     "Notes you delete stay here for 30 days before they are removed for good.": "Las notas que eliminas se quedan aquí 30 días antes de borrarse del todo.",
     "Are you sure you want to delete this note permanently? This action cannot be undone.": "¿Seguro que quieres eliminar definitivamente esta nota? Esta acción no se puede deshacer.",
-    "Are you sure you want to empty the trash? This action cannot be undone.": "¿Seguro que quieres vaciar la papelera? Esta acción no se puede deshacer."
+    "Are you sure you want to empty the trash? This action cannot be undone.": "¿Seguro que quieres vaciar la papelera? Esta acción no se puede deshacer.",
+    "This note was also changed on another device. Your text is now in \"%{title}\", and the original keeps the other version.": "Esta nota también se cambió en otro dispositivo. Tu texto está ahora en \"%{title}\" y la original conserva la otra versión.",
+    "conflicted copy": "copia en conflicto"
   },
   "en": {
     "Notes": "Notes",
@@ -162,6 +164,8 @@
     "No deleted notes": "No deleted notes",
     "Notes you delete stay here for 30 days before they are removed for good.": "Notes you delete stay here for 30 days before they are removed for good.",
     "Are you sure you want to delete this note permanently? This action cannot be undone.": "Are you sure you want to delete this note permanently? This action cannot be undone.",
-    "Are you sure you want to empty the trash? This action cannot be undone.": "Are you sure you want to empty the trash? This action cannot be undone."
+    "Are you sure you want to empty the trash? This action cannot be undone.": "Are you sure you want to empty the trash? This action cannot be undone.",
+    "This note was also changed on another device. Your text is now in \"%{title}\", and the original keeps the other version.": "This note was also changed on another device. Your text is now in \"%{title}\", and the original keeps the other version.",
+    "conflicted copy": "conflicted copy"
   }
 }
