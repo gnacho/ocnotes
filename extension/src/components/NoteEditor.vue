@@ -19,6 +19,7 @@ import type { Note } from '../stores/notes'
 import { state, toggleZenMode } from '../stores/notes'
 import { useNotesApi } from '../composables/api'
 import { createAutosave } from '../composables/autosave'
+import { attachmentUrl, setAttachmentUrl } from '../utils/attachments'
 import { createDirtyBaseline, hasUnsavedChanges } from '../utils/dirty'
 import { responseStatus, saveNote } from '../utils/save'
 import { useGettext } from 'vue3-gettext'
@@ -425,14 +426,14 @@ async function resolveAttachments(html: string): Promise<string> {
       if (!raw) return
       const path = decodeAttachmentPath(raw)
       try {
-        let url = attachmentUrls.get(path)
+        const key = `${node.tagName} ${path}`
+        let url = attachmentUrls.get(key)
         if (!url) {
           const blob = await api.getAttachmentBlob(props.note.id, path)
-          url = URL.createObjectURL(blob)
-          attachmentUrls.set(path, url)
+          url = attachmentUrl(node, blob)
+          attachmentUrls.set(key, url)
         }
-        if (node.tagName === 'IMG') node.setAttribute('src', url)
-        else node.setAttribute('href', url)
+        setAttachmentUrl(node, url, path)
       } catch {
         // keep the relative reference as-is on failure
       }
