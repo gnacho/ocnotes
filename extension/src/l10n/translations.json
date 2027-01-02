@@ -82,7 +82,11 @@
     "Are you sure you want to delete this note permanently? This action cannot be undone.": "¿Seguro que quieres eliminar definitivamente esta nota? Esta acción no se puede deshacer.",
     "Are you sure you want to empty the trash? This action cannot be undone.": "¿Seguro que quieres vaciar la papelera? Esta acción no se puede deshacer.",
     "This note was also changed on another device. Your text is now in \"%{title}\", and the original keeps the other version.": "Esta nota también se cambió en otro dispositivo. Tu texto está ahora en \"%{title}\" y la original conserva la otra versión.",
-    "conflicted copy": "copia en conflicto"
+    "conflicted copy": "copia en conflicto",
+    "ocapps was updated from %{from} to %{to}.": "ocapps se ha actualizado de la %{from} a la %{to}.",
+    "ocapps could not be updated to %{to}. Version %{from} is running again.": "ocapps no se ha podido actualizar a la %{to}. Vuelve a funcionar la versión %{from}.",
+    "The update of ocapps to %{to} failed. Check the server.": "La actualización de ocapps a la %{to} ha fallado. Revisa el servidor.",
+    "See changes": "Ver cambios"
   },
   "en": {
     "Notes": "Notes",
@@ -166,6 +170,10 @@
     "Are you sure you want to delete this note permanently? This action cannot be undone.": "Are you sure you want to delete this note permanently? This action cannot be undone.",
     "Are you sure you want to empty the trash? This action cannot be undone.": "Are you sure you want to empty the trash? This action cannot be undone.",
     "This note was also changed on another device. Your text is now in \"%{title}\", and the original keeps the other version.": "This note was also changed on another device. Your text is now in \"%{title}\", and the original keeps the other version.",
-    "conflicted copy": "conflicted copy"
+    "conflicted copy": "conflicted copy",
+    "ocapps was updated from %{from} to %{to}.": "ocapps was updated from %{from} to %{to}.",
+    "ocapps could not be updated to %{to}. Version %{from} is running again.": "ocapps could not be updated to %{to}. Version %{from} is running again.",
+    "The update of ocapps to %{to} failed. Check the server.": "The update of ocapps to %{to} failed. Check the server.",
+    "See changes": "See changes"
   }
 }
